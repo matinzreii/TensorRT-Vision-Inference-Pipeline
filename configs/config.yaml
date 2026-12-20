@@ -1,0 +1,23 @@
+# Configuration for Real-Time Vision Inference & TensorRT Optimization Pipeline
+
+project:
+  name: "tensorrt-vision-inference-pipeline"
+  version: "0.1.0"
+
+model:
+  architecture: "yolov8n"
+  input_size: [640, 640]  # [height, width]
+  confidence_threshold: 0.25
+  iou_threshold: 0.45
+  num_classes: 80
+
+paths:
+  pytorch_weights: "artifacts/models/yolov8n.pt"
+  onnx_fp32_path: "artifacts/models/yolov8n_fp32.onnx"
+  onnx_int8_path: "artifacts/models/yolov8n_int8.onnx"
+  benchmark_report_path: "artifacts/benchmarks/benchmark_results.json"
+
+runtime:
+  active_backend: "onnx_fp32"
+  warmup_runs: 10
+  benchmark_runs: 100

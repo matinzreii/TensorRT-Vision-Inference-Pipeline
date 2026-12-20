@@ -1,0 +1,33 @@
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+.mypy_cache/
+.ruff_cache/
+
+# Logs
+logs/
+*.log
+
+# Model weights & compiled engine binaries
+*.pt
+*.onnx
+*.onnx.data
+*.engine
+*.plan
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Explicitly track directory placeholders & benchmark reports
+!artifacts/**/.gitkeep
+!colab/.gitkeep
+!artifacts/benchmarks/*.json

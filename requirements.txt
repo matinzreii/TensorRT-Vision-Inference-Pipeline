@@ -1,0 +1,22 @@
+# Core Vision, Export & CPU Inference
+ultralytics>=8.3.0,<9.0.0
+onnx>=1.16.0,<2.0.0
+onnxruntime>=1.19.0,<2.0.0
+onnxscript>=0.1.0,<1.0.0
+opencv-python-headless>=4.10.0.84,<5.0.0
+numpy>=1.26.0,<2.3.0
+pillow>=10.3.0,<12.0.0
+
+# Configuration & Validation
+pydantic>=2.7.0,<3.0.0
+pyyaml>=6.0.1,<7.0.0
+
+# API Serving & Interactive Dashboard
+fastapi>=0.115.0,<1.0.0
+uvicorn>=0.30.0,<1.0.0
+streamlit>=1.38.0,<2.0.0
+plotly>=5.24.0,<7.0.0
+
+# Testing & HTTP Client
+pytest>=8.2.0,<9.0.0
+httpx>=0.27.0,<1.0.0
