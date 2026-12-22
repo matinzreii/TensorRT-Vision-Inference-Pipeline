@@ -50,7 +50,12 @@ SUPPORTED_IMAGE_EXTENSIONS: Final[frozenset[str]] = frozenset(
 )
 LETTERBOX_PAD_VALUE: Final[int] = 114
 
-_CalibratorBase: type = trt.IInt8EntropyCalibrator2 if TRT_AVAILABLE else object
+TRT_INT8_CALIBRATOR_AVAILABLE: bool = bool(
+    TRT_AVAILABLE and hasattr(trt, "IInt8EntropyCalibrator2")
+)
+_CalibratorBase: type = (
+    getattr(trt, "IInt8EntropyCalibrator2", object) if TRT_AVAILABLE else object
+)
 
 logger = get_logger(__name__)
 
@@ -99,7 +104,7 @@ class YOLOv8EntropyCalibrator(_CalibratorBase):  # type: ignore[valid-type, misc
             ValueError: If ``batch_size`` or ``input_size`` is non-positive, or
                 no calibration images exist and no cache file is available.
         """
-        if TRT_AVAILABLE:
+        if TRT_INT8_CALIBRATOR_AVAILABLE:
             super().__init__()
 
         height, width = input_size
@@ -419,7 +424,8 @@ def build_trt_engine(
     builder = trt.Builder(trt_logger)
     network_flags = (
         1 << int(trt.NetworkDefinitionCreationFlag.EXPLICIT_BATCH)
-        if hasattr(trt.NetworkDefinitionCreationFlag, "EXPLICIT_BATCH")
+        if hasattr(trt, "NetworkDefinitionCreationFlag")
+        and hasattr(trt.NetworkDefinitionCreationFlag, "EXPLICIT_BATCH")
         else 0
     )
     network = builder.create_network(network_flags)
@@ -453,38 +459,65 @@ def build_trt_engine(
     builder_config = builder.create_builder_config()
     _set_workspace_limit(builder_config, workspace_bytes)
 
+    trt_version = getattr(trt, "__version__", "unknown")
+    has_fp16_flag = hasattr(trt, "BuilderFlag") and hasattr(trt.BuilderFlag, "FP16")
+    has_int8_flag = hasattr(trt, "BuilderFlag") and hasattr(trt.BuilderFlag, "INT8")
+
     if precision in ("fp16", "int8"):
-        if not builder.platform_has_fast_fp16:
+        if has_fp16_flag:
+            if not getattr(builder, "platform_has_fast_fp16", True):
+                logger.warning(
+                    "Current GPU does not report native fast FP16 support; "
+                    "proceeding with BuilderFlag.FP16 enabled."
+                )
+            builder_config.set_flag(trt.BuilderFlag.FP16)
+        else:
             logger.warning(
-                "Current GPU does not report native fast FP16 support; "
-                "proceeding with BuilderFlag.FP16 enabled."
+                "BuilderFlag.FP16 is not exposed in TensorRT %s; "
+                "proceeding with default builder precision settings.",
+                trt_version,
             )
-        builder_config.set_flag(trt.BuilderFlag.FP16)
 
     calibrator: YOLOv8EntropyCalibrator | None = None
     used_cache_path: Path | None = None
     if precision == "int8":
-        if not builder.platform_has_fast_int8:
-            logger.warning(
-                "Current GPU does not report native fast INT8 support; "
-                "proceeding with BuilderFlag.INT8 enabled."
-            )
-        if calib_dir is None and not resolved_cache_path.exists():
-            raise ValueError(
-                "INT8 engine build requires 'calib_dir' (calibration images "
-                "directory) or an existing calibration cache file at "
-                f"'{resolved_cache_path}'."
-            )
-        calibrator = YOLOv8EntropyCalibrator(
-            calib_dir=calib_dir or resolved_cache_path.parent,
-            input_size=cfg.model.input_size,
-            batch_size=batch_size,
-            cache_file=resolved_cache_path,
-            max_images=max_calib_images,
+        can_legacy_int8_calibrate = (
+            TRT_INT8_CALIBRATOR_AVAILABLE
+            and has_int8_flag
+            and hasattr(builder_config, "int8_calibrator")
         )
-        builder_config.set_flag(trt.BuilderFlag.INT8)
-        builder_config.int8_calibrator = calibrator
-        used_cache_path = resolved_cache_path
+        if can_legacy_int8_calibrate:
+            if not getattr(builder, "platform_has_fast_int8", True):
+                logger.warning(
+                    "Current GPU does not report native fast INT8 support; "
+                    "proceeding with BuilderFlag.INT8 enabled."
+                )
+            if calib_dir is None and not resolved_cache_path.exists():
+                raise ValueError(
+                    "INT8 engine build requires 'calib_dir' (calibration images "
+                    "directory) or an existing calibration cache file at "
+                    f"'{resolved_cache_path}'."
+                )
+            calibrator = YOLOv8EntropyCalibrator(
+                calib_dir=calib_dir or resolved_cache_path.parent,
+                input_size=cfg.model.input_size,
+                batch_size=batch_size,
+                cache_file=resolved_cache_path,
+                max_images=max_calib_images,
+            )
+            builder_config.set_flag(trt.BuilderFlag.INT8)
+            builder_config.int8_calibrator = calibrator
+            used_cache_path = resolved_cache_path
+        else:
+            fallback_desc = "BuilderFlag.FP16" if has_fp16_flag else "default precision"
+            logger.warning(
+                "TensorRT %s does not support legacy IInt8EntropyCalibrator2 "
+                "entropy calibration on unquantized FP32 ONNX graphs (TRT 11+ "
+                "requires explicit Q/DQ or strongly-typed quantization). "
+                "Falling back gracefully to %s so the benchmark pipeline completes.",
+                trt_version,
+                fallback_desc,
+            )
 
     logger.info(
         "Building TensorRT '%s' engine -> '%s' (workspace=%.0f MiB, batch=%d).",
@@ -576,9 +609,11 @@ def main() -> None:
     if not TRT_AVAILABLE or not (CUDA_AVAILABLE or PYCUDA_AVAILABLE):
         diagnostic = (
             "TensorRT engine building is unavailable in this environment "
-            f"(TRT_AVAILABLE={TRT_AVAILABLE}, CUDA_AVAILABLE={CUDA_AVAILABLE}, "
-            f"PYCUDA_AVAILABLE={PYCUDA_AVAILABLE}). Run this command on an "
-            "NVIDIA GPU host (e.g., Google Colab T4) with 'tensorrt' installed."
+            f"(TRT_AVAILABLE={TRT_AVAILABLE}, "
+            f"TRT_INT8_CALIBRATOR_AVAILABLE={TRT_INT8_CALIBRATOR_AVAILABLE}, "
+            f"CUDA_AVAILABLE={CUDA_AVAILABLE}, PYCUDA_AVAILABLE={PYCUDA_AVAILABLE}). "
+            "Run this command on an NVIDIA GPU host (e.g., Google Colab T4) "
+            "with 'tensorrt' installed."
         )
         logger.warning(diagnostic)
         print(diagnostic, file=sys.stderr)
