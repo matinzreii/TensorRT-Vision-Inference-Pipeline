@@ -1,0 +1,37 @@
+# Virtual environments & VCS
+.venv/
+venv/
+ENV/
+.git/
+.github/
+
+# Logs & caches
+logs/
+*.log
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+.mypy_cache/
+.ruff_cache/
+
+# Development & notebook files
+colab/
+tests/
+
+# Large model weights & compiled engines (bootstrapped on startup or mounted)
+*.pt
+*.onnx
+*.onnx.data
+*.engine
+*.plan
+*.cache
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Explicitly retain benchmark reports and charts
+!artifacts/benchmarks/
+!artifacts/benchmarks/**
